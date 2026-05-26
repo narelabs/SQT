@@ -1,0 +1,84 @@
+{
+  "config": {
+    "sizes": [
+      "tiny",
+      "small",
+      "medium"
+    ],
+    "seq_len": 256,
+    "steps": 2000,
+    "batch": 64,
+    "lr": 0.0003,
+    "device": null,
+    "corpus": "bench/data/shakespeare.txt",
+    "out": "bench/results/sweep.json"
+  },
+  "results": [
+    {
+      "label": "tiny/baseline",
+      "n_params": 305280,
+      "train_seconds": 55.3,
+      "final_train_loss": 2.40236234664917,
+      "eval_loss": 2.4518944025039673,
+      "eval_ppl": 11.610319137573242,
+      "inference_ms_per_seq": 0.121,
+      "size": "tiny",
+      "variant": "baseline"
+    },
+    {
+      "label": "tiny/sqt",
+      "n_params": 338048,
+      "train_seconds": 51.4,
+      "final_train_loss": 2.4574828147888184,
+      "eval_loss": 2.4849722385406494,
+      "eval_ppl": 12.000786781311035,
+      "inference_ms_per_seq": 0.111,
+      "size": "tiny",
+      "variant": "sqt"
+    },
+    {
+      "label": "small/baseline",
+      "n_params": 2187008,
+      "train_seconds": 193.9,
+      "final_train_loss": 2.0287437438964844,
+      "eval_loss": 2.136973112821579,
+      "eval_ppl": 8.473750114440918,
+      "inference_ms_per_seq": 0.454,
+      "size": "small",
+      "variant": "baseline"
+    },
+    {
+      "label": "small/sqt",
+      "n_params": 2187008,
+      "train_seconds": 180.2,
+      "final_train_loss": 2.3993539810180664,
+      "eval_loss": 2.4410834908485413,
+      "eval_ppl": 11.485477447509766,
+      "inference_ms_per_seq": 0.451,
+      "size": "small",
+      "variant": "sqt"
+    },
+    {
+      "label": "medium/baseline",
+      "n_params": 7218048,
+      "train_seconds": 511.5,
+      "final_train_loss": 1.8293256759643555,
+      "eval_loss": 2.0543989837169647,
+      "eval_ppl": 7.802147388458252,
+      "inference_ms_per_seq": 1.355,
+      "size": "medium",
+      "variant": "baseline"
+    },
+    {
+      "label": "medium/sqt",
+      "n_params": 6923136,
+      "train_seconds": 496.9,
+      "final_train_loss": 2.17344331741333,
+      "eval_loss": 2.2608798444271088,
+      "eval_ppl": 9.591523170471191,
+      "inference_ms_per_seq": 1.135,
+      "size": "medium",
+      "variant": "sqt"
+    }
+  ]
+}

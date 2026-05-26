@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+title: "SQT — Static-Q Transformer"
+message: "If you use these results, please cite this repository."
+type: software
+authors:
+  - name: "NARE Labs"
+repository-code: "https://github.com/narelabs/sqt"
+license: Apache-2.0
+version: "0.1.0"
+date-released: "2026-05-26"
+abstract: >
+  An empirical study of replacing the content-based query projection
+  Q = W_q(x) in self-attention with a learnable per-position table
+  Q[t, h]. We measure the perplexity tax across model sizes from
+  300k to 7M parameters on Tiny Shakespeare.
+keywords:
+  - transformer
+  - attention
+  - architecture
+  - small language models
+  - ablation
