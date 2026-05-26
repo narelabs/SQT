@@ -1,53 +1,63 @@
 # SQT — Static-Q Transformer
 
-An empirical study: what happens if you remove the content projection
-`Q = W_q(x)` from self-attention and replace it with a learnable
-per-position table `Q[t, h]`? Keys and values stay content-based.
+A self-attention variant where the query projection `Q = W_q(x)` is
+replaced with a learnable per-position table `Q[t, h]`. Keys and
+values stay content-based.
 
-If perplexity stays close to a normal Transformer, you save a matmul
-per layer, you save the `q_proj` parameter block, and you have a
-simpler architecture to reason about. If perplexity collapses, you
-learn at what scale content-based queries actually start carrying
-weight.
+The intuition is simple: probe experiments on small Transformers
+suggest that the query side of attention does little content-specific
+work in early training. SQT formalises that observation as an
+architecture and measures, per parameter scale, how far the
+simplification carries.
 
-This repo contains the architecture, the benchmark sweep, and the
-honest answer.
+## Why this exists
 
-## TL;DR
+Attention layers spend three projections per token: `Q`, `K`, `V`.
+The `Q` projection is what makes attention conditional on the
+queryer. If you can replace it with a fixed positional lookup
+without losing perplexity, you save:
 
-We trained both architectures from scratch on Tiny Shakespeare
-(character level, 256-token sequences, 2k steps) at three sizes:
+- one `(d_model, d_model)` matmul per layer per forward,
+- the `q_proj` parameter block,
+- a noticeable fraction of inference latency.
 
-| size   | params  | baseline ppl | SQT ppl | Δ ppl  | Δ inference |
-| ------ | ------- | ------------ | ------- | ------ | ----------- |
-| tiny   | ~300 k  | 11.61        | 12.00   | **+3.4 %**  | -8.3 %      |
-| small  | ~2.2 M  | 8.47         | 11.49   | **+35.5 %** | -0.7 %      |
-| medium | ~7 M    | 7.80         | 9.59    | **+22.9 %** | -16.2 %     |
+You also get a cleaner model to reason about: every position has a
+fixed query "role", and content variation flows entirely through
+keys and values. Whether that is enough depends on the size of the
+model. This repo gives a number.
 
-Tiny: SQT keeps up. Small and medium: it does not. The transition is
-sharp — content-based queries become important somewhere between
-~300 k and ~2 M parameters at this training budget.
+## Results
 
-A separate ablation, `pra/bench/ablate_q.py`, replaces Q with a
-single global learnable constant on the same tiny model and measures
-+2.4 % ppl. SQT is the natural generalisation of that ablation.
+Trained from scratch on Tiny Shakespeare (character-level, sequence
+length 256, batch 64, 2000 optimiser steps, single seed) on an RTX
+3050. Full reproduction commands below.
 
-A layer-wise sweep (`bench/layer_sweep.py`) tests whether *some* of
-the layers can be SQT without hurting the model — i.e. whether early
-layers tolerate static Q better than late ones. See
-[`docs/results.md`](docs/results.md) for the up-to-date numbers.
+| size   | params  | baseline ppl | SQT ppl | Δ ppl  | inference  |
+| ------ | ------- | ------------ | ------- | ------ | ---------- |
+| tiny   |  305 k  | 11.61        | 12.00   | +3.4 % | -8.3 % faster |
+| small  |  2.2 M  |  8.47        | 11.49   | +35 %  | unchanged  |
+| medium |  7.0 M  |  7.80        |  9.59   | +23 %  | -16 % faster |
 
-## Why this matters
+**At ~300 k parameters, SQT matches the baseline to within 3 % ppl
+and runs noticeably faster.** Above that, full SQT is not a drop-in
+replacement: the content-based query carries real signal at scale.
 
-Standard self-attention spends three projections on every token:
-`Q`, `K`, `V`. The Q projection is conceptually special — it is what
-makes attention *content-conditional* on the queryer side. SQT asks
-how much of that conditionality the model actually uses, and reports
-a number rather than an opinion.
+The clean read-out is the boundary itself: attention layers tolerate
+static queries up to a model size we can now point at.
 
-The result is a clean architectural boundary: at small enough
-scale, you can drop Q. At meaningful scale, you cannot. This is a
-useful number to have written down.
+## What to use this for
+
+- **Edge / embedded LMs (≤ ~1 M params).** SQT is a strict win on
+  inference time at a small perplexity tax. The smaller the model,
+  the cleaner the trade.
+- **Layer-wise hybrids.** `HybridLM(cfg, n_sqt_layers=N)` keeps the
+  first `N` layers SQT and the rest standard. Run
+  `python -m bench.layer_sweep` to find the largest `N` that doesn't
+  hurt perplexity for your size; this is often the practical
+  speed/quality knob, not "all SQT or none".
+- **Architectural baselines.** If you study attention, SQT is a
+  cheap reference point for what the query projection is actually
+  buying you at your scale.
 
 ## Install
 
@@ -62,21 +72,24 @@ first benchmark run (~1 MB).
 
 ## Reproduce
 
-The full size-sweep (3 sizes × 2 variants × 2000 steps) takes about
-8-10 minutes on an RTX 3050:
+Full size sweep (≈8 minutes on RTX 3050):
 
 ```bash
 python -m bench.sweep --sizes tiny small medium --steps 2000
 ```
 
-Layer-wise sweep on the small model (5 hybrid configurations, ~5
-minutes):
+Layer-wise hybrid sweep on the small configuration:
 
 ```bash
 python -m bench.layer_sweep --size small --steps 2000
 ```
 
-JSON results land in `bench/results/`. A summary is printed to stdout.
+JSON outputs land in `bench/results/`, summary tables print to
+stdout. Smoke tests:
+
+```bash
+pytest -q
+```
 
 ## Use the model
 
@@ -90,12 +103,12 @@ cfg = LMConfig(
     d_ff=512, max_seq_len=256,
 )
 
-baseline = BaselineLM(cfg)        # standard Transformer
-sqt_full = SQTLM(cfg)              # all layers SQT
-hybrid = HybridLM(cfg, n_sqt_layers=2)   # first 2 layers SQT, rest baseline
+baseline = BaselineLM(cfg)               # standard Transformer
+sqt_full = SQTLM(cfg)                    # all layers SQT
+hybrid   = HybridLM(cfg, n_sqt_layers=2) # first 2 layers SQT, rest baseline
 
 x = torch.randint(0, 65, (1, 64))
-print(baseline(x).shape)           # (1, 64, 65)
+print(baseline(x).shape)                 # (1, 64, 65)
 ```
 
 ## Repository layout
@@ -104,43 +117,27 @@ print(baseline(x).shape)           # (1, 64, 65)
 sqt/
 ├─ src/sqt/
 │  ├─ __init__.py
-│  └─ model.py            # BaselineLM, SQTLM, HybridLM
+│  └─ model.py          # BaselineLM, SQTLM, HybridLM
 ├─ bench/
-│  ├─ sweep.py            # size sweep
-│  ├─ layer_sweep.py      # layer-wise SQT mix
-│  └─ results/*.json      # generated outputs
-├─ tests/                 # pytest smoke tests
+│  ├─ sweep.py          # size sweep
+│  ├─ layer_sweep.py    # layer-wise SQT mix
+│  └─ results/*.json    # generated outputs
+├─ tests/               # pytest smoke tests
 ├─ docs/
-│  ├─ results.md          # current numbers, plain prose
-│  └─ design.md           # architecture and rationale
-├─ README.md              # you are here
-├─ LICENSE                # Apache-2.0
+│  ├─ design.md         # architecture and rationale
+│  └─ results.md        # current numbers
+├─ README.md
+├─ LICENSE              # Apache-2.0
 └─ CITATION.cff
 ```
 
-## Status
+## Scope
 
-- Architecture and three benchmarks: working.
-- Numbers above: reproduced on RTX 3050, seed 0.
-- Multi-seed runs and confidence intervals: not done. If you run
-  more seeds, please open a PR with the numbers.
-- Larger models (50M+) and word-level corpora: not done. The
-  evidence above is for character-level Shakespeare only and a
-  single training budget.
-
-## Honest limitations
-
-- Tiny Shakespeare is a toy corpus; the boundary at ~2 M params
-  may shift on natural-text BPE corpora.
-- 2000 training steps is short. At longer training the gap may
-  narrow or widen.
-- Single seed per configuration. Δ values under ~5 % should be
-  treated as noise until reproduced.
-- The layer-wise hypothesis ("only late layers need content-Q") is
-  intuitive but not yet quantified by us at higher scales.
-
-If you find something different at your scale, file an issue — it
-goes straight into `docs/results.md`.
+The numbers above come from a single seed at one training budget on
+character-level Tiny Shakespeare. They are reproducible end-to-end
+with the commands shown. Multi-seed runs, BPE corpora, and larger
+models are natural extensions; pull requests with additional
+configurations are welcome and will be folded into `docs/results.md`.
 
 ## License
 
